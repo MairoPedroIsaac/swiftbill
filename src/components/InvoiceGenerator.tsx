@@ -60,6 +60,7 @@ export default function InvoiceGenerator({ onInvoiceSaved, initialBusinessInfo, 
   const [isHydrated, setIsHydrated] = useState(false);
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState("");
+  const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false);
 
   // On the public homepage there is no account, so nothing is fetched or saved to the server
   const isGuest = !onInvoiceSaved;
@@ -93,6 +94,7 @@ export default function InvoiceGenerator({ onInvoiceSaved, initialBusinessInfo, 
   }, [isGuest]);
 
   const handleInvoiceSavedWrapper = (invoice: any, isDownload: boolean) => {
+    setHasUnsavedEdits(false);
     fetchBusinessData();
     if (invoice && invoice.id && !state.id) {
       setState(prev => ({ ...prev, id: invoice.id }));
@@ -163,32 +165,28 @@ export default function InvoiceGenerator({ onInvoiceSaved, initialBusinessInfo, 
     }
   }, [state, isHydrated, editingInvoice]);
 
-  // 3. beforeunload warning prompt if form has non-empty unsaved content
+  // 3. Warn before leaving only when there is real unsaved work.
+  // "Unsaved" means the user changed something in the dashboard since it was opened or last saved.
+  // Prefilled business details, a restored draft and the guest form on the homepage never count
+  // (the homepage form autosaves in the browser, so nothing is lost there).
   useEffect(() => {
-    const isDirty =
-      state.senderName.trim() !== '' ||
-      state.clientName.trim() !== '' ||
-      state.senderAddress.trim() !== '' ||
-      state.clientAddress.trim() !== '' ||
-      state.notes.trim() !== '' ||
-      state.items.some(item => item.description.trim() !== '' || item.rate > 0);
-
-    if (!isDirty) return;
+    if (isGuest || !hasUnsavedEdits) return;
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
-      e.returnValue = ''; // Standard browser navigation warning prompt
-      return '';
+      e.returnValue = ''; // Needed by some browsers to show the standard "Leave site?" prompt
     };
 
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, [state]);
+  }, [isGuest, hasUnsavedEdits]);
 
+  // Only called from the user's own input, so it marks the form as having unsaved changes
   const updateState = (field: keyof InvoiceState, value: any) => {
     setState(prev => ({ ...prev, [field]: value }));
+    setHasUnsavedEdits(true);
   };
 
   const handleClearForm = () => {
@@ -201,6 +199,7 @@ export default function InvoiceGenerator({ onInvoiceSaved, initialBusinessInfo, 
         console.error('Error clearing localStorage draft:', err);
       }
       setLastSavedTime(null);
+      setHasUnsavedEdits(false);
     }
   };
 
