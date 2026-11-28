@@ -18,7 +18,7 @@ const SITE_TITLE = "SwiftBill | Professional Invoicing";
 const SITE_DESCRIPTION =
   "Manage clients, track items, and create professional PDF invoices in seconds. Invoicing for freelancers and small businesses.";
 // Bump the ?v= number whenever public/og.jpg changes so apps fetch the new image.
-const OG_IMAGE = `${SITE_URL}/og.jpg?v=5`;
+const OG_IMAGE = `${SITE_URL}/og.jpg?v=6`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
