@@ -21,8 +21,26 @@ const TEMPLATES = [
   { id: 'classic', name: 'Classic', desc: 'Formal serif layout for traditional clients.' },
 ] as const;
 
+type TemplateId = (typeof TEMPLATES)[number]['id'];
+
+/** Saves the invoice: updates it when it already exists, otherwise creates it. */
+async function saveInvoice(state: InvoiceState, template: TemplateId) {
+  const res = await fetch('/api/invoices', {
+    method: state.id ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...state, logo: undefined, template }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.ok) return data.invoice;
+  throw new Error(
+    res.status === 401 ? 'Sign in to save invoices online.' : data.error || `Something went wrong (${res.status}).`
+  );
+}
+
 export default function TemplateSelector({ state, onInvoiceSaved, canSave = true }: Props) {
-  const [template, setTemplate] = useState<'minimal' | 'modern' | 'classic'>('minimal');
+  const [template, setTemplate] = useState<TemplateId>(
+    () => TEMPLATES.find((t) => t.id === state.template)?.id ?? 'minimal'
+  );
   const [isDownloading, setIsDownloading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [justDownloaded, setJustDownloaded] = useState(false);
@@ -33,34 +51,30 @@ export default function TemplateSelector({ state, onInvoiceSaved, canSave = true
     try {
       // Let the spinner paint before the PDF work starts
       await new Promise((r) => setTimeout(r, 30));
-      // 1. Generate & download the PDF invoice
-      await generatePDF(state, template);
-      // Keep the loading state up long enough to be seen
-      const left = 700 - (Date.now() - started);
-      if (left > 0) await new Promise((r) => setTimeout(r, left));
-      // Confirm on the button itself, so nothing pops over the page
-      setJustDownloaded(true);
-      setTimeout(() => setJustDownloaded(false), 2200);
-
-      // 2. Signed-in users: also save the invoice to their account
-      if (canSave) {
+      // 1. Signed-in users: save first, so the PDF carries the number the invoice really got.
+      // Paid invoices are locked, so they are only downloaded.
+      let saved: any = null;
+      let saveError = '';
+      if (canSave && state.status !== 'PAID') {
         try {
-          const method = state.id ? 'PUT' : 'POST';
-          const res = await fetch('/api/invoices', {
-            method,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...state, logo: undefined, template }),
-          });
-          if (res.ok && onInvoiceSaved) {
-            const data = await res.json();
-            onInvoiceSaved(data, true);
-          } else if (!res.ok && res.status !== 401) {
-            const errText = await res.text();
-            toast.error(`The PDF downloaded, but saving failed (${res.status}). ${errText}`);
-          }
-        } catch {
-          toast.error('The PDF downloaded, but we could not reach the server to save it.');
+          saved = await saveInvoice(state, template);
+        } catch (err) {
+          saveError =
+            err instanceof TypeError ? 'We could not reach the server.' : (err as Error).message;
         }
+      }
+      // 2. Generate & download the PDF, even if saving failed
+      try {
+        await generatePDF({ ...state, invoiceNumber: saved?.invoiceNumber || state.invoiceNumber }, template);
+        // Keep the loading state up long enough to be seen
+        const left = 700 - (Date.now() - started);
+        if (left > 0) await new Promise((r) => setTimeout(r, left));
+        // Confirm on the button itself, so nothing pops over the page
+        setJustDownloaded(true);
+        setTimeout(() => setJustDownloaded(false), 2200);
+        if (saveError) toast.error(`The PDF downloaded, but the invoice was not saved. ${saveError}`);
+      } finally {
+        if (saved && onInvoiceSaved) onInvoiceSaved(saved, true);
       }
     } catch (error) {
       console.error('Failed to generate PDF', error);
@@ -73,27 +87,12 @@ export default function TemplateSelector({ state, onInvoiceSaved, canSave = true
   const handleSaveOnly = async () => {
     setIsSaving(true);
     try {
-      const method = state.id ? 'PUT' : 'POST';
-      const res = await fetch('/api/invoices', {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...state, logo: undefined, template }),
-      });
-      if (res.ok && onInvoiceSaved) {
-        const data = await res.json();
-        onInvoiceSaved(data, false);
-        toast.success('Invoice saved successfully!');
-      } else if (!res.ok) {
-        const errText = await res.text();
-        if (res.status === 401) {
-          toast.error('Sign in to save invoices online.');
-        } else {
-          toast.error(`Failed to save invoice to database. Status: ${res.status}. Error: ${errText}`);
-        }
-      }
-    } catch (saveErr) {
-      console.error('Save error', saveErr);
-      toast.error('An error occurred while saving.');
+      const saved = await saveInvoice(state, template);
+      onInvoiceSaved?.(saved, false);
+      toast.success('Invoice saved successfully!');
+    } catch (err) {
+      console.error('Save error', err);
+      toast.error(err instanceof TypeError ? 'We could not reach the server.' : (err as Error).message);
     } finally {
       setIsSaving(false);
     }

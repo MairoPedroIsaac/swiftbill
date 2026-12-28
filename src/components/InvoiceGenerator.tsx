@@ -20,6 +20,12 @@ export interface BusinessInfo {
   currency?: string;
 }
 
+// Today on the user's own calendar. toISOString() would give yesterday just after midnight in Kigali.
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
 const getInitialState = (info?: BusinessInfo, editData?: InvoiceState): InvoiceState => {
   if (editData) {
     // Saved invoices don't store the logo or contact lines, so take them from the business profile
@@ -39,7 +45,7 @@ const getInitialState = (info?: BusinessInfo, editData?: InvoiceState): InvoiceS
     clientName: '',
     clientAddress: '',
     invoiceNumber: 'INV-001',
-    date: new Date().toISOString().split('T')[0],
+    date: today(),
     dueDate: '',
     currency: info?.currency || 'USD',
     taxRate: 0,
@@ -76,12 +82,9 @@ export default function InvoiceGenerator({ onInvoiceSaved, initialBusinessInfo, 
         setCustomers(data.customers || []);
         setCatalogItems(data.items || []);
         
-        // Auto-increment draft invoice number only if we aren't editing an existing one
+        // Show the next number on a new invoice. Once saved, it keeps the number it was given.
         if (!editingInvoice && data.nextInvoiceNumber) {
-          setState(prev => prev.invoiceNumber === 'INV-001' 
-            ? { ...prev, invoiceNumber: data.nextInvoiceNumber } 
-            : prev
-          );
+          setState(prev => prev.id ? prev : { ...prev, invoiceNumber: data.nextInvoiceNumber });
         }
       }
     } catch (err) {
@@ -96,8 +99,15 @@ export default function InvoiceGenerator({ onInvoiceSaved, initialBusinessInfo, 
   const handleInvoiceSavedWrapper = (invoice: any, isDownload: boolean) => {
     setHasUnsavedEdits(false);
     fetchBusinessData();
-    if (invoice && invoice.id && !state.id) {
-      setState(prev => ({ ...prev, id: invoice.id }));
+    if (invoice?.id && !state.id) {
+      // From now on this form edits the saved invoice, so saving again updates it instead of
+      // making a copy. The browser draft is finished, so the next new invoice starts empty.
+      setState(prev => ({ ...prev, id: invoice.id, invoiceNumber: invoice.invoiceNumber || prev.invoiceNumber }));
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch (err) {
+        console.error('Error clearing localStorage draft:', err);
+      }
     }
     setSuccessMsg(isDownload ? "Invoice saved and PDF downloaded successfully!" : "Invoice saved successfully!");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -122,6 +132,9 @@ export default function InvoiceGenerator({ onInvoiceSaved, initialBusinessInfo, 
           if (!parsed.senderAddress && initialBusinessInfo?.address) {
             parsed.senderAddress = initialBusinessInfo.address;
           }
+          // A draft is never a saved invoice, so it must not point at one
+          delete parsed.id;
+          delete parsed.status;
           // Merge over the defaults so an old or partial draft never leaves fields undefined
           setState((prev) => ({ ...prev, ...parsed }));
           setLastSavedTime('Restored');
@@ -156,7 +169,7 @@ export default function InvoiceGenerator({ onInvoiceSaved, initialBusinessInfo, 
 
   // 2. Autosave state changes to localStorage (only if not editing an existing saved invoice)
   useEffect(() => {
-    if (!isHydrated || editingInvoice) return;
+    if (!isHydrated || editingInvoice || state.id) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       setLastSavedTime('Autosaved');
@@ -192,7 +205,14 @@ export default function InvoiceGenerator({ onInvoiceSaved, initialBusinessInfo, 
   const handleClearForm = () => {
     if (window.confirm('Are you sure you want to clear the invoice form? All entered details will be reset.')) {
       const freshState = getInitialState(initialBusinessInfo);
+      if (editingInvoice) {
+        // Still the same invoice, only emptied
+        freshState.id = editingInvoice.id;
+        freshState.status = editingInvoice.status;
+        freshState.invoiceNumber = editingInvoice.invoiceNumber;
+      }
       setState(freshState);
+      if (!isGuest && !editingInvoice) fetchBusinessData();
       try {
         localStorage.removeItem(STORAGE_KEY);
       } catch (err) {
