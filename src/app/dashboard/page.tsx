@@ -2,6 +2,7 @@ import { getServerSession } from "next-auth/next";
 import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { invoiceTotals } from "@/utils/totals";
 import DashboardClient from "./DashboardClient";
 
 export default async function DashboardPage() {
@@ -26,6 +27,7 @@ export default async function DashboardPage() {
           defaultCurrency: true,
           invoicePrefix: true,
           lastInvoiceNumber: true,
+          logoUrl: true,
         },
       },
     }
@@ -57,17 +59,14 @@ export default async function DashboardPage() {
       where: { businessProfileId },
       select: {
         status: true,
+        currency: true,
         taxRate: true,
         lineItems: { select: { quantity: true, rate: true } },
       },
     });
 
     allInvoicesForStats.forEach((inv) => {
-      const itemsTotal = inv.lineItems.reduce(
-        (sum, item) => sum + item.quantity * item.rate,
-        0
-      );
-      const invoiceTotal = itemsTotal * (1 + (inv.taxRate || 0) / 100);
+      const invoiceTotal = invoiceTotals(inv.lineItems, inv.taxRate, inv.currency).total;
 
       if (inv.status === "PAID") {
         paidAmount += invoiceTotal;
@@ -109,7 +108,7 @@ export default async function DashboardPage() {
     date: inv.date.toISOString().split("T")[0],
     status: inv.status,
     currency: inv.currency,
-    amount: inv.lineItems.reduce((sum: number, item: any) => sum + item.quantity * item.rate, 0) * (1 + (inv.taxRate || 0) / 100),
+    amount: invoiceTotals(inv.lineItems, inv.taxRate, inv.currency).total,
   }));
 
   return (

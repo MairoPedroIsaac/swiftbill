@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { signOut } from "next-auth/react";
+import { signIn, signOut } from "next-auth/react";
 import {
   LayoutDashboard,
   FileText,
@@ -29,6 +29,8 @@ import {
 import styles from "./Dashboard.module.css";
 import InvoiceGenerator from "@/components/InvoiceGenerator";
 import { formatMoney as sharedFormatMoney } from "@/utils/money";
+import { invoiceTotals } from "@/utils/totals";
+import { logoFileToDataUrl } from "@/utils/logo";
 import LogoUploader from "@/components/LogoUploader";
 import { CURRENCIES } from "@/types/invoice";
 
@@ -219,9 +221,7 @@ export default function DashboardClient({
           date: inv.date ? new Date(inv.date).toISOString().split("T")[0] : "",
           status: inv.status,
           currency: inv.currency,
-          amount:
-            inv.lineItems.reduce((sum: number, item: any) => sum + item.quantity * item.rate, 0) *
-            (1 + (inv.taxRate || 0) / 100),
+          amount: invoiceTotals(inv.lineItems, inv.taxRate, inv.currency).total,
         }));
         setInvoices(formatted);
       }
@@ -267,6 +267,7 @@ export default function DashboardClient({
       taxRate: raw.taxRate || 0,
       notes: raw.notes || "",
       terms: raw.terms || "",
+      template: raw.template || "minimal",
       items: raw.lineItems.map((li: any) => ({
         id: li.id,
         description: li.description,
@@ -299,7 +300,7 @@ export default function DashboardClient({
   };
 
   // Image Upload Handler
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -308,11 +309,13 @@ export default function DashboardClient({
       return;
     }
 
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setAvatar(reader.result as string);
-    };
-    reader.readAsDataURL(file);
+    // Shrink the photo first: the host refuses uploads over about 4.5 MB
+    try {
+      setAvatar(await logoFileToDataUrl(file, 512, 512));
+      setErrorMsg("");
+    } catch {
+      setErrorMsg("That photo could not be used. Try a JPG, PNG or WEBP.");
+    }
   };
 
   // Remove Avatar Handler
@@ -362,6 +365,8 @@ export default function DashboardClient({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to update profile");
 
+      // Keep the saved address, so saving again does not upload the same photo twice
+      setAvatar(data.user?.image || null);
       setSuccessMsg("Account profile updated successfully!");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err: any) {
@@ -377,11 +382,6 @@ export default function DashboardClient({
     e.preventDefault();
     setPasswordErrorMsg("");
     setPasswordSuccessMsg("");
-
-    if (!currentPassword) {
-      setPasswordErrorMsg("Current password is required to set a new one");
-      return;
-    }
 
     if (!newPassword) {
       setPasswordErrorMsg("New password is required");
@@ -405,13 +405,17 @@ export default function DashboardClient({
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          currentPassword,
+          // Left out for Google accounts that have no password yet. The server asks for it when needed.
+          currentPassword: currentPassword || undefined,
           newPassword,
         }),
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to update password");
+
+      // A new password signs out every device, so sign this one straight back in
+      await signIn("credentials", { redirect: false, email: user.email, password: newPassword });
 
       setPasswordSuccessMsg("Password updated successfully!");
       setCurrentPassword("");

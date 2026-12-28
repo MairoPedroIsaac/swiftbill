@@ -5,12 +5,15 @@ import bcrypt from "bcrypt";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
+const PHOTO = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/;
+const MAX_PHOTO_CHARS = 5_600_000; // about 4 MB
+
 const profileUpdateSchema = z.object({
   name: z.string().optional(),
   image: z.string().nullable().optional(),
   removeImage: z.boolean().optional(),
   currentPassword: z.string().optional(),
-  newPassword: z.string().min(8, "Password must be at least 8 characters").optional(),
+  newPassword: z.string().min(8, "Password must be at least 8 characters").max(200, "Password must be at most 200 characters").optional(),
   businessName: z.string().optional(),
   businessAddress: z.string().nullable().optional(),
   businessPhone: z.string().nullable().optional(),
@@ -69,7 +72,7 @@ export async function PUT(req: NextRequest) {
     
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Invalid profile data", details: parsed.error.format() },
+        { error: parsed.error.issues[0]?.message || "Invalid profile data", details: parsed.error.format() },
         { status: 400 }
       );
     }
@@ -106,9 +109,15 @@ export async function PUT(req: NextRequest) {
 
     if (removeImage) {
       updateData.image = null;
-    } else if (image) {
-      const match = image.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
-      if (match) {
+    } else if (image?.startsWith("data:")) {
+      // Photos are stored at a public address, so only real picture types are accepted
+      const match = image.length <= MAX_PHOTO_CHARS ? image.match(PHOTO) : null;
+      if (!match) {
+        return NextResponse.json(
+          { error: "Use a PNG, JPG or WEBP photo, up to 4MB." },
+          { status: 400 }
+        );
+      } else {
         const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
         const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
@@ -146,11 +155,9 @@ export async function PUT(req: NextRequest) {
           console.warn("Supabase credentials missing, falling back to base64");
           updateData.image = image;
         }
-      } else {
-        // Assume it's already a URL
-        updateData.image = image;
       }
     }
+    // Anything else is the photo address we already have, so there is nothing to change
 
     if (newPassword) {
       if (newPassword.length < 8) {
@@ -205,11 +212,12 @@ export async function PUT(req: NextRequest) {
       await prisma.businessProfile.upsert({
         where: { userId: user.id },
         update: {
-          name: businessName || "My Business",
-          address: businessAddress || null,
-          phone: businessPhone || null,
-          email: businessEmail || null,
-          defaultCurrency: defaultCurrency || "USD",
+          // Only touch the fields that were sent, so one change never clears the others
+          ...(businessName !== undefined ? { name: businessName || "My Business" } : {}),
+          ...(businessAddress !== undefined ? { address: businessAddress || null } : {}),
+          ...(businessPhone !== undefined ? { phone: businessPhone || null } : {}),
+          ...(businessEmail !== undefined ? { email: businessEmail || null } : {}),
+          ...(defaultCurrency !== undefined ? { defaultCurrency: defaultCurrency || "USD" } : {}),
           ...(invoicePrefix !== undefined ? { invoicePrefix } : {}),
           ...(businessLogo !== undefined ? { logoUrl: businessLogo } : {}),
         },
