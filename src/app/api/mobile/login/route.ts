@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcrypt";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
+import { findUserByEmail } from "@/lib/users";
 import { createMobileToken } from "@/lib/mobileAuth";
 
 const schema = z.object({
@@ -18,9 +18,7 @@ export async function POST(req: NextRequest) {
     }
     const { email, password } = parsed.data;
 
-    const user = await prisma.user.findFirst({
-      where: { email: { equals: email, mode: "insensitive" } },
-    });
+    const user = await findUserByEmail(email);
 
     if (!user || !user.email) {
       return NextResponse.json({ error: "Wrong email or password." }, { status: 401 });
@@ -35,7 +33,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Wrong email or password." }, { status: 401 });
     }
 
-    const token = await createMobileToken({ id: user.id, email: user.email, name: user.name });
+    const token = await createMobileToken({ id: user.id, email: user.email, name: user.name, password: user.password });
     return NextResponse.json({
       token,
       user: { name: user.name, email: user.email, image: user.image },

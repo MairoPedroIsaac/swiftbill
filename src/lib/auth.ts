@@ -4,6 +4,8 @@ import GoogleProvider from "next-auth/providers/google";
 import { PrismaAdapter } from "@next-auth/prisma-adapter";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcrypt";
+import { findUserByEmail } from "@/lib/users";
+import { isTokenCurrent, passwordVersion } from "@/lib/sessionVersion";
 
 export const authOptions: NextAuthOptions = {
   adapter: PrismaAdapter(prisma),
@@ -23,9 +25,7 @@ export const authOptions: NextAuthOptions = {
           throw new Error("Missing credentials");
         }
 
-        const user = await prisma.user.findUnique({
-          where: { email: credentials.email },
-        });
+        const user = await findUserByEmail(credentials.email);
 
         if (!user || !user.password) {
           throw new Error("Invalid email or password");
@@ -60,6 +60,18 @@ export const authOptions: NextAuthOptions = {
     async jwt({ token, user }) {
       if (user) {
         token.sub = user.id;
+        const saved = await prisma.user.findUnique({ where: { id: user.id }, select: { password: true } });
+        token.pv = passwordVersion(saved?.password);
+        return token;
+      }
+      // Throwing here makes NextAuth end the session and clear the cookie
+      // (a database hiccup alone does not sign anyone out).
+      const current = await isTokenCurrent(token.sub, token.pv).catch((error) => {
+        console.error("Session check error:", error);
+        return true;
+      });
+      if (!current) {
+        throw new Error("Session ended: the password changed or the account is gone");
       }
       return token;
     },

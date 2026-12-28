@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { findUserByEmail } from "@/lib/users";
 import { sendMail } from "@/lib/mailer";
 import { RESET_TTL_MS, hashToken, newToken, resetIdentifier } from "@/lib/passwordReset";
 
@@ -27,10 +28,7 @@ export async function POST(req: NextRequest) {
   const email = parsed.data.email;
 
   try {
-    const user = await prisma.user.findFirst({
-      where: { email: { equals: email, mode: "insensitive" } },
-      select: { email: true, password: true },
-    });
+    const user = await findUserByEmail(email);
     if (!user?.email) return NextResponse.json(OK);
 
     const identifier = resetIdentifier(email);
@@ -41,9 +39,25 @@ export async function POST(req: NextRequest) {
     });
     if (recent) return NextResponse.json(OK);
 
+    const token = newToken();
+    await prisma.verificationToken.deleteMany({ where: { identifier } });
+    await prisma.verificationToken.create({
+      data: { identifier, token: hashToken(token), expires: new Date(Date.now() + RESET_TTL_MS) },
+    });
+    // If the email fails, forget the token so the person can try again straight away.
+    const send = async (mail: Parameters<typeof sendMail>[0]) => {
+      try {
+        await sendMail(mail);
+      } catch (error) {
+        await prisma.verificationToken.deleteMany({ where: { identifier } });
+        throw error;
+      }
+    };
+
     if (!user.password) {
-      // Signed up with Google: there is no password to reset.
-      await sendMail({
+      // Signed up with Google: there is no password to reset. The token is never sent,
+      // it only counts towards the one-email-a-minute limit.
+      await send({
         to: user.email,
         subject: "Signing in to SwiftBill",
         text: `Someone asked to reset the SwiftBill password for this email.\n\nYour account uses Google sign-in, so there is no password to reset. Go to ${baseUrl(req)}/auth/signin and choose "Continue with Google".\n\nIf this wasn't you, you can ignore this email.`,
@@ -57,14 +71,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(OK);
     }
 
-    const token = newToken();
-    await prisma.verificationToken.deleteMany({ where: { identifier } });
-    await prisma.verificationToken.create({
-      data: { identifier, token: hashToken(token), expires: new Date(Date.now() + RESET_TTL_MS) },
-    });
-
     const link = `${baseUrl(req)}/auth/reset-password?token=${token}&email=${encodeURIComponent(email)}`;
-    await sendMail({
+    await send({
       to: user.email,
       subject: "Reset your SwiftBill password",
       text: `Someone asked to reset the password for your SwiftBill account.\n\nSet a new password here (the link works for 1 hour):\n${link}\n\nIf this wasn't you, you can ignore this email. Your password won't change.`,

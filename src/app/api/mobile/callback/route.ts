@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
     : null;
 
   if (user?.email) {
-    const token = await createMobileToken({ id: user.id, email: user.email, name: user.name });
+    const token = await createMobileToken({ id: user.id, email: user.email, name: user.name, password: user.password });
     back.searchParams.set("token", token);
   } else {
     back.searchParams.set("error", "signin");

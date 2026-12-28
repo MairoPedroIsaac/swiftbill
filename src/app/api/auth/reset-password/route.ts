@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcrypt";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { findUserByEmail } from "@/lib/users";
 import { hashToken, resetIdentifier } from "@/lib/passwordReset";
 
 const schema = z.object({
@@ -33,17 +34,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: BAD_LINK }, { status: 400 });
     }
 
-    const user = await prisma.user.findFirst({
-      where: { email: { equals: email, mode: "insensitive" } },
-      select: { id: true },
-    });
+    const user = await findUserByEmail(email);
     if (!user) return NextResponse.json({ error: BAD_LINK }, { status: 400 });
 
     await prisma.$transaction([
       prisma.user.update({ where: { id: user.id }, data: { password: await bcrypt.hash(password, 10) } }),
       // The link works once
       prisma.verificationToken.deleteMany({ where: { identifier } }),
-      // Sign out other devices
+      // Website and app sessions end by themselves, because the password fingerprint in them no longer matches
       prisma.session.deleteMany({ where: { userId: user.id } }),
     ]);
 
