@@ -2,12 +2,36 @@ import { NextRequest, NextResponse } from "next/server";
 import { getApiSession } from "@/lib/mobileAuth";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
+import { sameText } from "@/lib/users";
+import { invoiceTotals } from "@/utils/totals";
+
+// Long invoices make many small queries, so allow more than Prisma's default 5 seconds
+const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
+
+const PAID_LOCKED = "This invoice is paid, so it can't be changed. Set it back to Draft or Sent first.";
+
+// Says what is wrong in plain words, for example "Quantity must be greater than 0"
+const invalid = (error: z.ZodError) =>
+  NextResponse.json(
+    { error: error.issues[0]?.message || "Invalid data", details: z.treeifyError(error) },
+    { status: 400 }
+  );
+
+// Prisma's code for "nothing matched this update"
+const isMissingRecord = (error: unknown) =>
+  error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025";
+
+const positiveInt = (value: string | null, fallback: number, max: number) => {
+  const n = parseInt(value || "", 10);
+  return n > 0 ? Math.min(n, max) : fallback;
+};
 
 const lineItemSchema = z.object({
   id: z.string().optional(),
   description: z.string().optional().default("Service / Product"),
-  quantity: z.coerce.number({ message: "Quantity must be a number" }).int("Quantity must be an integer").positive("Quantity must be greater than 0"),
-  rate: z.coerce.number({ message: "Rate must be a number" }).nonnegative("Rate cannot be negative"),
+  quantity: z.coerce.number({ message: "Quantity must be a number" }).int("Quantity must be an integer").positive("Quantity must be greater than 0").max(1_000_000_000, "Quantity is too large"),
+  rate: z.coerce.number({ message: "Rate must be a number" }).nonnegative("Rate cannot be negative").max(1_000_000_000_000, "Rate is too large"),
 });
 
 const invoiceSchema = z.object({
@@ -20,7 +44,7 @@ const invoiceSchema = z.object({
   date: z.any().optional(),
   dueDate: z.any().optional().nullable(),
   currency: z.string().optional().default("USD"),
-  taxRate: z.union([z.string(), z.number()]).transform(v => parseFloat(String(v)) || 0).optional(),
+  taxRate: z.union([z.string(), z.number()]).transform(v => parseFloat(String(v)) || 0).pipe(z.number().min(0, "Tax rate cannot be negative").max(100, "Tax rate cannot be more than 100%")).optional(),
   notes: z.string().optional().nullable(),
   terms: z.string().optional().nullable(),
   template: z.string().optional().default("minimal"),
@@ -41,8 +65,8 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    const page = parseInt(searchParams.get("page") || "1", 10);
-    const limit = parseInt(searchParams.get("limit") || "10", 10);
+    const page = positiveInt(searchParams.get("page"), 1, 1_000_000);
+    const limit = positiveInt(searchParams.get("limit"), 10, 100);
     const skip = (page - 1) * limit;
 
     const user = await prisma.user.findUnique({
@@ -85,6 +109,7 @@ export async function GET(req: NextRequest) {
       where: { businessProfileId },
       select: {
         status: true,
+        currency: true,
         taxRate: true,
         lineItems: { select: { quantity: true, rate: true } },
       },
@@ -95,11 +120,7 @@ export async function GET(req: NextRequest) {
     let totalDraftAmount = 0;
 
     allInvoicesForStats.forEach((inv) => {
-      const itemsTotal = inv.lineItems.reduce(
-        (sum, item) => sum + item.quantity * item.rate,
-        0
-      );
-      const invoiceTotal = itemsTotal * (1 + (inv.taxRate || 0) / 100);
+      const invoiceTotal = invoiceTotals(inv.lineItems, inv.taxRate, inv.currency).total;
 
       if (inv.status === "PAID") {
         paidAmount += invoiceTotal;
@@ -146,7 +167,7 @@ export async function POST(req: NextRequest) {
     const parsed = invoiceSchema.safeParse(body);
     
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid data", details: parsed.error.format() }, { status: 400 });
+      return invalid(parsed.error);
     }
 
     const {
@@ -254,10 +275,7 @@ export async function POST(req: NextRequest) {
         let customer = await tx.customer.findFirst({
           where: {
             businessProfileId: businessProfile.id,
-            name: {
-              equals: customerNameInput,
-              mode: 'insensitive',
-            },
+            name: sameText(customerNameInput),
           },
         });
 
@@ -292,10 +310,7 @@ export async function POST(req: NextRequest) {
           const existingItem = await tx.item.findFirst({
             where: { 
               businessProfileId: businessProfile.id, 
-              name: {
-                equals: itemDesc,
-                mode: 'insensitive',
-              },
+              name: sameText(itemDesc),
             },
           });
           
@@ -343,7 +358,7 @@ export async function POST(req: NextRequest) {
           customer: true,
         },
       });
-    });
+    }, TX_OPTIONS);
 
     return NextResponse.json({
       message: "Invoice created and saved successfully!",
@@ -406,6 +421,9 @@ export async function PATCH(req: NextRequest) {
       invoice: updatedInvoice,
     });
   } catch (error) {
+    if (isMissingRecord(error)) {
+      return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
+    }
     console.error("Update invoice status error:", error);
     return NextResponse.json(
       { error: "Failed to update invoice status" },
@@ -426,7 +444,7 @@ export async function PUT(req: NextRequest) {
     const parsed = invoiceSchema.safeParse(body);
     
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid data", details: parsed.error.format() }, { status: 400 });
+      return invalid(parsed.error);
     }
 
     const {
@@ -493,16 +511,16 @@ export async function PUT(req: NextRequest) {
       if (!existingInvoice) {
         throw new Error("Invoice not found");
       }
+      if (existingInvoice.status === "PAID") {
+        throw new Error(PAID_LOCKED);
+      }
 
       // 2. Create or find customer
       const customerNameInput = (clientName || "Valued Client").trim();
       let customer = await tx.customer.findFirst({
         where: {
           businessProfileId: businessProfile.id,
-          name: {
-            equals: customerNameInput,
-            mode: 'insensitive',
-          },
+          name: sameText(customerNameInput),
         },
       });
 
@@ -529,10 +547,7 @@ export async function PUT(req: NextRequest) {
           const existingItem = await tx.item.findFirst({
             where: { 
               businessProfileId: businessProfile.id, 
-              name: {
-                equals: itemDesc,
-                mode: 'insensitive',
-              },
+              name: sameText(itemDesc),
             },
           });
           
@@ -560,7 +575,8 @@ export async function PUT(req: NextRequest) {
 
       // 5. Update invoice
       return tx.invoice.update({
-        where: { id },
+        // Checked again here in case it was marked paid a moment ago
+        where: { id, status: { not: "PAID" } },
         data: {
           customerId: customer.id,
           date: safeDate(date),
@@ -583,17 +599,21 @@ export async function PUT(req: NextRequest) {
           customer: true,
         },
       });
-    });
+    }, TX_OPTIONS);
 
     return NextResponse.json({
       message: "Invoice updated successfully!",
       invoice,
     });
-  } catch (error: any) {
-    console.error("Update invoice error:", error);
-    if (error.message === "Invoice not found") {
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "";
+    if (reason === "Invoice not found") {
       return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
     }
+    if (reason === PAID_LOCKED || isMissingRecord(error)) {
+      return NextResponse.json({ error: PAID_LOCKED }, { status: 409 });
+    }
+    console.error("Update invoice error:", error);
     return NextResponse.json(
       { error: "An error occurred while updating the invoice" },
       { status: 500 }
