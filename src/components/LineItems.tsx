@@ -7,6 +7,7 @@ import { InvoiceState, LineItem } from '@/types/invoice';
 import styles from './LineItems.module.css';
 import NumericInput from './NumericInput';
 import { formatMoney, currencySymbol as symbolFor } from '@/utils/money';
+import { invoiceTotals, lineAmount } from '@/utils/totals';
 
 interface Props {
   state: InvoiceState;
@@ -34,9 +35,7 @@ export default function LineItems({ state, updateState, catalogItems = [] }: Pro
     updateState('items', state.items.filter(item => item.id !== id));
   };
 
-  const subtotal = state.items.reduce((sum, item) => sum + (item.quantity * item.rate), 0);
-  const tax = subtotal * (state.taxRate / 100);
-  const total = subtotal + tax;
+  const { subtotal, tax, total } = invoiceTotals(state.items, state.taxRate, state.currency);
 
   return (
     <div className={styles.container}>
@@ -95,7 +94,7 @@ export default function LineItems({ state, updateState, catalogItems = [] }: Pro
               </div>
             </div>
             <div className={styles.colAmount}>
-              {money(item.quantity * item.rate)}
+              {money(lineAmount(item, state.currency))}
             </div>
             <div className={styles.colAction}>
               <button 

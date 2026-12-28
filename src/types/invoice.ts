@@ -23,6 +23,8 @@ export interface InvoiceState {
   taxRate: number;
   notes: string;
   terms: string;
+  /** The PDF template saved with the invoice. */
+  template?: string;
   items: LineItem[];
 }
 

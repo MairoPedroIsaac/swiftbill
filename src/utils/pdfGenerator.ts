@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { InvoiceState } from '@/types/invoice';
 import { imageSize } from '@/utils/logo';
+import { invoiceTotals, lineAmount } from '@/utils/totals';
 
 export type TemplateId = 'minimal' | 'modern' | 'classic';
 type RGB = [number, number, number];
@@ -51,9 +52,7 @@ function formatDate(value?: string): string {
 }
 
 function totals(state: InvoiceState) {
-  const subtotal = state.items.reduce((s, i) => s + (Number(i.quantity) || 0) * (Number(i.rate) || 0), 0);
-  const tax = subtotal * ((Number(state.taxRate) || 0) / 100);
-  return { subtotal, tax, total: subtotal + tax };
+  return invoiceTotals(state.items, state.taxRate, state.currency);
 }
 
 // ---------------------------------------------------------------------------
@@ -133,7 +132,7 @@ function tableBody(state: InvoiceState) {
     item.description || 'Item',
     String(item.quantity ?? 0),
     formatMoneyPDF(Number(item.rate) || 0, state.currency),
-    formatMoneyPDF((Number(item.quantity) || 0) * (Number(item.rate) || 0), state.currency),
+    formatMoneyPDF(lineAmount(item, state.currency), state.currency),
   ]);
 }
 
@@ -148,17 +147,30 @@ function notesBlock(doc: jsPDF, state: InvoiceState, y: number, font: string, la
   const colW = blocks.length === 2 ? (RIGHT - M - 10) / 2 : RIGHT - M;
   doc.setFont(font, 'normal');
   doc.setFontSize(9);
-  const heights = blocks.map((b) => (doc.splitTextToSize(b.text, colW) as string[]).length * 4.4 + 8);
-  if (y + Math.max(...heights) > PAGE_H - 24) {
+  let drawn = 0;
+  const wrapped = blocks.map((b) => doc.splitTextToSize(b.text, colW) as string[]);
+  const height = () => Math.max(...wrapped.map((w) => w.length)) * 4.4 + 8;
+  if (y + height() > PAGE_H - 24) {
     doc.addPage();
     y = 24;
   }
-  blocks.forEach((b, i) => {
-    const x = M + i * (colW + 10);
-    label(doc, b.title, x, y, labelColor, font);
-    lines(doc, [b.text], x, y + 5.5, colW, { font, c: BODY });
-  });
-  return y + Math.max(...heights);
+  // Very long text carries on over as many pages as it needs
+  for (;;) {
+    const fits = Math.floor((PAGE_H - 24 - y - 5.5) / 4.4);
+    blocks.forEach((b, i) => {
+      const part = wrapped[i].splice(0, fits);
+      if (!part.length) return;
+      const x = M + i * (colW + 10);
+      label(doc, b.title, x, y, labelColor, font);
+      // A lone space keeps blank lines, which lines() would drop
+      lines(doc, part.map((t) => t || ' '), x, y + 5.5, colW, { font, c: BODY });
+      drawn = Math.max(drawn, part.length);
+    });
+    if (wrapped.every((w) => !w.length)) return y + drawn * 4.4 + 8;
+    doc.addPage();
+    y = 24;
+    drawn = 0;
+  }
 }
 
 function footer(doc: jsPDF, state: InvoiceState, font: string, rule: RGB) {
