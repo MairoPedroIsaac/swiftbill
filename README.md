@@ -142,6 +142,16 @@ npm run dev
 
 Then open http://localhost:3000.
 
+**5. Run the tests**
+
+```bash
+npm test
+```
+
+They cover login, invoices, totals and PDF export. They use a small in-memory stand-in for the database, so they never touch your real data or send email.
+
+Testing the mobile app's Google sign in with Expo Go against a production build? Set `ALLOW_EXPO_GO="true"`. Leave it out on the live site.
+
 ## What it does not do (on purpose)
 
 I kept the scope tight so every part that is there works well.
