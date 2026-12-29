@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getApiSession } from "@/lib/mobileAuth";
 import { prisma } from "@/lib/prisma";
+import { clearSignIns, tooManySignIns } from "@/lib/rateLimit";
 import bcrypt from "bcrypt";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -175,6 +176,13 @@ export async function PUT(req: NextRequest) {
           );
         }
 
+        if (await tooManySignIns(session.user.email)) {
+          return NextResponse.json(
+            { error: "Too many tries. Please wait 15 minutes and try again." },
+            { status: 429 }
+          );
+        }
+
         const isMatch = await bcrypt.compare(currentPassword, user.password);
         if (!isMatch) {
           return NextResponse.json(
@@ -182,6 +190,7 @@ export async function PUT(req: NextRequest) {
             { status: 400 }
           );
         }
+        await clearSignIns(session.user.email);
       }
 
       updateData.password = await bcrypt.hash(newPassword, 10);

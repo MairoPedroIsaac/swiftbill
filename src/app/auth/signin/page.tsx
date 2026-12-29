@@ -36,6 +36,10 @@ export default function SignInPage() {
       // Clean the URL so a refresh doesn't show the message again
       window.history.replaceState(null, "", "/auth/signin");
     }
+    if (params.get("confirmed") === "1") {
+      toast.success("Email confirmed. You can sign in now.", { id: "email-confirmed" });
+      window.history.replaceState(null, "", "/auth/signin");
+    }
     const code = params.get("error");
     if (code && code !== "CredentialsSignin") {
       setError(AUTH_ERRORS[code] || AUTH_ERRORS.Default);
@@ -55,7 +59,8 @@ export default function SignInPage() {
       });
 
       if (result?.error) {
-        setError("Invalid email or password");
+        // The server explains the problem, for example a wrong password or an email that isn't confirmed yet
+        setError(AUTH_ERRORS[result.error] || result.error);
       } else {
         toast.success("Welcome back!", { id: "signed-in" });
         router.push("/dashboard");

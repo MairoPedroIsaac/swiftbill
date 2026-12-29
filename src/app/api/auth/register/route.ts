@@ -3,6 +3,8 @@ import bcrypt from "bcrypt";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
+import { sendConfirmEmail } from "@/lib/confirmEmail";
+import { tooManyEmails } from "@/lib/rateLimit";
 import { findUserByEmail } from "@/lib/users";
 
 const emailSchema = z.string().trim().toLowerCase().email();
@@ -45,12 +47,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (await tooManyEmails(email)) {
+      return NextResponse.json(
+        { error: "Too many sign-ups. Please wait an hour and try again." },
+        { status: 429 }
+      );
+    }
+
     // Check for duplicate email, in any letter case
     const existingUser = await findUserByEmail(email);
 
     if (existingUser) {
       return NextResponse.json(
-        { error: "An account with this email already exists" },
+        {
+          error: existingUser.password && !existingUser.emailVerified
+            ? "You already signed up with this email, but it isn't confirmed yet. Sign in and we'll send you a new link."
+            : "An account with this email already exists",
+        },
         { status: 409 }
       );
     }
@@ -71,8 +84,20 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    try {
+      await sendConfirmEmail(email);
+    } catch (error) {
+      // Nobody could use the account without the email, so undo it and let the person try again
+      console.error("Confirmation email error:", error);
+      await prisma.user.deleteMany({ where: { id: user.id, emailVerified: null } });
+      return NextResponse.json(
+        { error: "We couldn't send the confirmation email. Please check the address and try again." },
+        { status: 502 }
+      );
+    }
+
     return NextResponse.json(
-      { message: "User registered successfully", userId: user.id },
+      { message: "Check your email to confirm your account", userId: user.id },
       { status: 201 }
     );
   } catch (error) {

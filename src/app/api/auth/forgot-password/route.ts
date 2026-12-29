@@ -2,17 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { findUserByEmail } from "@/lib/users";
+import { appUrl, emailHtml } from "@/lib/emailTemplate";
 import { sendMail } from "@/lib/mailer";
 import { RESET_TTL_MS, hashToken, newToken, resetIdentifier } from "@/lib/passwordReset";
+import { tooManyEmails } from "@/lib/rateLimit";
 
 const schema = z.object({ email: z.string().trim().toLowerCase().email() });
 
 // Same answer whether or not the account exists, so nobody can test which emails are registered.
 const OK = { message: "If an account exists for that email, we've sent a reset link." };
-
-function baseUrl(req: NextRequest) {
-  return process.env.NEXTAUTH_URL?.replace(/\/$/, "") || req.nextUrl.origin;
-}
 
 export async function POST(req: NextRequest) {
   let body: unknown;
@@ -28,6 +26,11 @@ export async function POST(req: NextRequest) {
   const email = parsed.data.email;
 
   try {
+    // Counted for unknown emails too, so this does not show which emails are registered
+    if (await tooManyEmails(email)) {
+      return NextResponse.json({ error: "Too many requests. Please wait an hour and try again." }, { status: 429 });
+    }
+
     const user = await findUserByEmail(email);
     if (!user?.email) return NextResponse.json(OK);
 
@@ -60,18 +63,18 @@ export async function POST(req: NextRequest) {
       await send({
         to: user.email,
         subject: "Signing in to SwiftBill",
-        text: `Someone asked to reset the SwiftBill password for this email.\n\nYour account uses Google sign-in, so there is no password to reset. Go to ${baseUrl(req)}/auth/signin and choose "Continue with Google".\n\nIf this wasn't you, you can ignore this email.`,
+        text: `Someone asked to reset the SwiftBill password for this email.\n\nYour account uses Google sign-in, so there is no password to reset. Go to ${appUrl()}/auth/signin and choose "Continue with Google".\n\nIf this wasn't you, you can ignore this email.`,
         html: emailHtml(
           "Your account uses Google",
           `Someone asked to reset the SwiftBill password for this email. Your account signs in with Google, so there is no password to reset.`,
-          `${baseUrl(req)}/auth/signin`,
+          `${appUrl()}/auth/signin`,
           "Sign in with Google"
         ),
       });
       return NextResponse.json(OK);
     }
 
-    const link = `${baseUrl(req)}/auth/reset-password?token=${token}&email=${encodeURIComponent(email)}`;
+    const link = `${appUrl()}/auth/reset-password?token=${token}&email=${encodeURIComponent(email)}`;
     await send({
       to: user.email,
       subject: "Reset your SwiftBill password",
@@ -88,21 +91,4 @@ export async function POST(req: NextRequest) {
     console.error("Forgot password error:", error);
     return NextResponse.json({ error: "We couldn't send the email right now. Please try again shortly." }, { status: 500 });
   }
-}
-
-function emailHtml(title: string, body: string, url: string, cta: string) {
-  // Navy header band so the white SwiftBill logo (white tile, blue S) matches the website.
-  return `<!doctype html><html><body style="margin:0;background:#f1f5f9;font-family:Helvetica,Arial,sans-serif;color:#0f172a">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${title}</div>
-<table width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px"><tr><td align="center">
-<table width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:14px;overflow:hidden">
-<tr><td style="background:#070d1a;padding:22px 32px"><table cellpadding="0" cellspacing="0"><tr>
-<td style="background:#ffffff;border-radius:8px;width:30px;height:30px;line-height:30px;text-align:center;font-size:17px;font-weight:800;color:#2563eb">S</td>
-<td style="padding-left:10px;font-size:19px;font-weight:700;color:#ffffff">SwiftBill</td>
-</tr></table></td></tr>
-<tr><td style="padding:32px 32px 0;font-size:22px;font-weight:700">${title}</td></tr>
-<tr><td style="padding:12px 32px 24px;font-size:15px;line-height:1.6;color:#475569">${body}</td></tr>
-<tr><td style="padding:0 32px"><a href="${url}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:10px">${cta}</a></td></tr>
-<tr><td style="padding:24px 32px 32px;font-size:12px;color:#94a3b8;word-break:break-all">Or paste this link into your browser:<br>${url}</td></tr>
-</table></td></tr></table></body></html>`;
 }

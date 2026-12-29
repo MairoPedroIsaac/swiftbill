@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import LegalPage from "@/components/LegalPage";
-import { CONTACT_EMAIL, LEGAL_LAST_UPDATED, SITE_URL } from "@/lib/site";
+import { CONTACT_EMAIL, PRIVACY_LAST_UPDATED, SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Privacy Policy | SwiftBill",
@@ -13,7 +13,7 @@ export default function PrivacyPage() {
   return (
     <LegalPage
       title="Privacy Policy"
-      updated={LEGAL_LAST_UPDATED}
+      updated={PRIVACY_LAST_UPDATED}
       intro={
         <p>
           SwiftBill is an invoicing tool. This page explains what information we collect when you use it,
@@ -35,6 +35,11 @@ export default function PrivacyPage() {
       <p>
         <strong>Business and invoice data.</strong> Anything you enter to create invoices: your business name, address,
         email and phone, your clients and their details, saved items and rates, invoice numbers, amounts, notes and terms.
+      </p>
+      <p>
+        <strong>Sign-in attempts.</strong> To stop people guessing passwords, we count recent sign-in, sign-up and
+        password reset attempts by email and network (IP) address. For this we only keep a scrambled code, not the email
+        or address itself, and old counts are deleted.
       </p>
       <p>
         <strong>Data stored in your browser.</strong> We use a session cookie to keep you signed in. The invoice builder

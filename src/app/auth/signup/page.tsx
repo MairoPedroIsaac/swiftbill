@@ -2,20 +2,18 @@
 
 import { useState } from "react";
 import { signIn } from "next-auth/react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Lock, Mail, ArrowRight, Loader2, Eye, EyeOff } from "lucide-react";
-import toast from "react-hot-toast";
 import styles from "../Auth.module.css";
 
 export default function SignUpPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState("");
+  const [sentTo, setSentTo] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
@@ -47,21 +45,8 @@ export default function SignUpPage() {
         return;
       }
 
-      // Automatically sign in the user after successful registration
-      const result = await signIn("credentials", {
-        redirect: false,
-        email,
-        password,
-      });
-
-      if (result?.error) {
-        setError("Failed to auto-login. Please sign in manually.");
-        setIsLoading(false);
-      } else {
-        toast.success("Account created. Welcome to SwiftBill!", { id: "signed-up" });
-        router.push("/dashboard");
-        router.refresh();
-      }
+      // The account works once the link in the email has been opened
+      setSentTo(email.trim());
     } catch (err) {
       setError("An unexpected error occurred");
       setIsLoading(false);
@@ -80,10 +65,17 @@ export default function SignUpPage() {
           <div className={styles.logoIcon}>S</div>
           <span className={styles.logoBrand}>SwiftBill</span>
         </Link>
-        <h1 className={styles.title}>Create an account</h1>
-        <p className={styles.subtitle}>Start invoicing your clients today</p>
+        <h1 className={styles.title}>{sentTo ? "Check your email" : "Create an account"}</h1>
+        <p className={styles.subtitle}>{sentTo ? "One last step" : "Start invoicing your clients today"}</p>
       </div>
 
+      {sentTo ? (
+        <div className={styles.success} role="status">
+          We sent a link to <strong>{sentTo}</strong>. Open it to confirm your email, then sign in. It works for
+          24 hours. Check your spam folder if you don&apos;t see it in a few minutes. Signing in sends you a new link.
+        </div>
+      ) : (
+      <>
       <button
         onClick={handleGoogleSignIn}
         disabled={isGoogleLoading || isLoading}
@@ -204,9 +196,11 @@ export default function SignUpPage() {
           )}
         </button>
       </form>
+      </>
+      )}
 
       <div className={styles.footer}>
-        Already have an account?{" "}
+        {sentTo ? "Confirmed your email?" : "Already have an account?"}{" "}
         <Link href="/auth/signin" className={styles.link}>
           Sign in
         </Link>

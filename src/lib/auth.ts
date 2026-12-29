@@ -3,8 +3,8 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import GoogleProvider from "next-auth/providers/google";
 import { PrismaAdapter } from "@next-auth/prisma-adapter";
 import { prisma } from "@/lib/prisma";
-import bcrypt from "bcrypt";
-import { findUserByEmail } from "@/lib/users";
+import { claimUnconfirmedAccount } from "@/lib/confirmEmail";
+import { checkPassword, SIGN_IN_PROBLEMS } from "@/lib/signIn";
 import { isTokenCurrent, passwordVersion } from "@/lib/sessionVersion";
 
 export const authOptions: NextAuthOptions = {
@@ -25,19 +25,17 @@ export const authOptions: NextAuthOptions = {
           throw new Error("Missing credentials");
         }
 
-        const user = await findUserByEmail(credentials.email);
+        const { user, problem } = await checkPassword(credentials.email, credentials.password).catch((error) => {
+          console.error("Sign-in error:", error);
+          throw new Error("Something went wrong. Please try again.");
+        });
 
-        if (!user || !user.password) {
+        // The sign-in page shows these words
+        if (problem === "wrong" || problem === "google") {
           throw new Error("Invalid email or password");
         }
-
-        const isPasswordValid = await bcrypt.compare(
-          credentials.password,
-          user.password
-        );
-
-        if (!isPasswordValid) {
-          throw new Error("Invalid email or password");
+        if (problem) {
+          throw new Error(SIGN_IN_PROBLEMS[problem]);
         }
 
         return user;
@@ -50,7 +48,21 @@ export const authOptions: NextAuthOptions = {
   pages: {
     signIn: "/auth/signin",
   },
+  events: {
+    // Google has already checked this address, so it counts as confirmed
+    async linkAccount({ user }) {
+      await prisma.user
+        .update({ where: { id: user.id }, data: { emailVerified: new Date() } })
+        .catch((error) => console.error("Google email confirm error:", error));
+    },
+  },
   callbacks: {
+    async signIn({ account, profile }) {
+      if (account?.provider === "google") {
+        await claimUnconfirmedAccount(account, profile).catch((error) => console.error("Google claim error:", error));
+      }
+      return true;
+    },
     async session({ session, token }) {
       if (session.user && token.sub) {
         session.user.id = token.sub;
