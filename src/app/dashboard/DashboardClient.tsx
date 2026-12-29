@@ -326,6 +326,7 @@ export default function DashboardClient({
   // Image Upload Handler
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = ""; // so the same photo can be picked again
     if (!file) return;
 
     if (file.size > 4 * 1024 * 1024) {
@@ -334,11 +335,35 @@ export default function DashboardClient({
     }
 
     // Shrink the photo first: the host refuses uploads over about 4.5 MB
+    let photo: string;
     try {
-      setAvatar(await logoFileToDataUrl(file, 512, 512));
-      setErrorMsg("");
+      photo = await logoFileToDataUrl(file, 512, 512);
     } catch {
       setErrorMsg("That photo could not be used. Try a JPG, PNG or WEBP.");
+      return;
+    }
+
+    // Saved straight away, like removing it, so it also shows in the Android app
+    const oldPhoto = avatar;
+    setAvatar(photo);
+    setErrorMsg("");
+    setSuccessMsg("");
+    setIsSubmitting(true);
+    try {
+      const res = await fetch("/api/user/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: photo }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setAvatar(data.user?.image || null);
+      setSuccessMsg("Profile photo saved.");
+    } catch (err) {
+      setAvatar(oldPhoto);
+      setErrorMsg((err instanceof Error && err.message) || "The photo could not be saved. Please try again.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -838,6 +863,7 @@ export default function DashboardClient({
                       type="file"
                       accept="image/*"
                       onChange={handleImageUpload}
+                      disabled={isSubmitting}
                       className={styles.fileInput}
                     />
                   </label>
