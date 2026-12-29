@@ -1,6 +1,6 @@
-import Link from "next/link";
-import { ArrowRight, Users, FileText, Send, Palette, Smartphone, ShieldCheck } from "lucide-react";
+import { Users, FileText, Send, Palette, Smartphone, ShieldCheck } from "lucide-react";
 import CountUp from "./CountUp";
+import SignUpLink from "./SignUpLink";
 import styles from "./LandingSections.module.css";
 
 export function ProofStrip() {
@@ -96,9 +96,7 @@ export function CtaBand() {
           Stop chasing paperwork.<br />
           Start getting paid.
         </h2>
-        <Link href="/auth/signup" className={styles.ctaBtn}>
-          Create your free account <ArrowRight size={18} />
-        </Link>
+        <SignUpLink text="Create your free account" className={styles.ctaBtn} iconSize={18} />
       </div>
     </section>
   );

@@ -1,27 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSignedIn } from "./useSignedIn";
 import styles from "./Header.module.css";
 
-// The session is checked in the browser so the homepage can be served as a
-// static page. That keeps it fast and makes sure link previews (WhatsApp,
-// LinkedIn, X) always find the og:image tags in the page <head>.
 export default function Header() {
-  const [signedIn, setSignedIn] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/auth/session", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((session) => {
-        if (!cancelled && session?.user) setSignedIn(true);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const signedIn = useSignedIn();
 
   return (
     <header className={styles.header}>

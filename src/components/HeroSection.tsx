@@ -1,6 +1,6 @@
-import Link from "next/link";
-import { ArrowRight, ArrowDown } from "lucide-react";
+import { ArrowDown } from "lucide-react";
 import ProductPreview from "./ProductPreview";
+import SignUpLink from "./SignUpLink";
 import styles from "./HeroSection.module.css";
 
 export default function HeroSection() {
@@ -21,9 +21,7 @@ export default function HeroSection() {
           Save your clients once. Send clean, professional PDF invoices in under a minute, from your laptop or your phone.
         </p>
         <div className={styles.actions}>
-          <Link href="/auth/signup" className={styles.primary}>
-            Start free <ArrowRight size={18} />
-          </Link>
+          <SignUpLink text="Start free" className={styles.primary} iconSize={18} />
           <a href="#try-it" className={styles.secondary}>
             Make a free invoice, no sign-up <ArrowDown size={16} />
           </a>

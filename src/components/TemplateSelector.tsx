@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
-import { Download, Save, ArrowRight, Loader2, Check } from 'lucide-react';
+import SignUpLink from './SignUpLink';
+import { Download, Save, Loader2, Check } from 'lucide-react';
 import { InvoiceState } from '@/types/invoice';
 import { generatePDF } from '@/utils/pdfGenerator';
 import styles from './TemplateSelector.module.css';
@@ -169,9 +169,7 @@ export default function TemplateSelector({ state, onInvoiceSaved, canSave = true
         {!canSave && (
           <p className={styles.guestNote}>
             Want to keep your clients and invoices?{' '}
-            <Link href="/auth/signup">
-              Create a free account <ArrowRight size={13} />
-            </Link>
+            <SignUpLink text="Create a free account" iconSize={13} />
           </p>
         )}
       </div>
