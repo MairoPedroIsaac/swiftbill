@@ -2,6 +2,7 @@
   max-width: 1200px;
   margin: 0 auto;
   padding: 2rem;
+  container-type: inline-size;
 }
 
 .wrapper {
@@ -71,6 +72,9 @@
   display: flex;
   flex-direction: column;
   gap: 2rem;
+  min-width: 0;
+  /* The item rows look at this width, not at the screen, to choose their layout */
+  container-type: inline-size;
 }
 
 .sidebar {
@@ -83,6 +87,17 @@
   height: 1px;
   background-color: var(--border);
   margin: 1rem 0;
+}
+
+/* Small laptops: next to the dashboard menu there is no room for the template panel,
+   and it covered the due date. It goes below the form, as on tablets. */
+@container (max-width: 900px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+  .sidebar {
+    position: static;
+  }
 }
 
 @media (max-width: 992px) {
