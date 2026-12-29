@@ -2,7 +2,7 @@ import { getServerSession } from "next-auth/next";
 import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { invoiceTotals } from "@/utils/totals";
+import { dashboardStats, invoiceTotals } from "@/utils/totals";
 import DashboardClient from "./DashboardClient";
 
 export default async function DashboardPage() {
@@ -39,9 +39,7 @@ export default async function DashboardPage() {
 
   let invoices: any[] = [];
   let totalCount = 0;
-  let paidAmount = 0;
-  let pendingDrafts = 0;
-  let totalDraftAmount = 0;
+  let initialStats = dashboardStats([]);
 
   if (businessProfileId) {
     [invoices, totalCount] = await Promise.all([
@@ -65,17 +63,7 @@ export default async function DashboardPage() {
       },
     });
 
-    allInvoicesForStats.forEach((inv) => {
-      const invoiceTotal = invoiceTotals(inv.lineItems, inv.taxRate, inv.currency).total;
-
-      if (inv.status === "PAID") {
-        paidAmount += invoiceTotal;
-      }
-      if (inv.status === "DRAFT") {
-        pendingDrafts += 1;
-        totalDraftAmount += invoiceTotal;
-      }
-    });
+    initialStats = dashboardStats(allInvoicesForStats, dbUser?.businessProfile?.defaultCurrency);
   }
 
   const user = {
@@ -85,13 +73,6 @@ export default async function DashboardPage() {
     image: dbUser?.image || session.user.image,
     businessProfile: dbUser?.businessProfile || null,
     createdAt: createdAt,
-  };
-
-  const initialStats = {
-    totalInvoices: totalCount,
-    paidAmount,
-    pendingDrafts,
-    totalDraftAmount,
   };
 
   const initialPagination = {

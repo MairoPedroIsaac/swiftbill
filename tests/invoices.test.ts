@@ -40,7 +40,9 @@ describe("invoices", () => {
   it("explains bad input in plain words", async () => {
     const bad: [object, RegExp][] = [
       [{ items: [{ quantity: 0, rate: 1 }] }, /greater than 0/],
-      [{ items: [{ quantity: 1.5, rate: 1 }] }, /integer/],
+      [{ items: [{ quantity: -1.5, rate: 1 }] }, /greater than 0/],
+      [{ items: [{ quantity: 1.2345, rate: 1 }] }, /3 decimal places/],
+      [{ items: [{ quantity: "a lot", rate: 1 }] }, /must be a number/],
       [{ items: [{ quantity: 1, rate: -5 }] }, /negative/],
       [{ taxRate: -10 }, /negative/],
       [{ taxRate: "Infinity" }, /./],
@@ -88,11 +90,39 @@ describe("invoices", () => {
     expect(db.item.map((i) => [i.name, i.defaultRate])).toEqual([["50 day deposit", 10], ["50% deposit", 99]]);
   });
 
+  it("saves quantities like 1.5 and gives them back as numbers", async () => {
+    const items = [{ description: "Design", quantity: 1.5, rate: 100 }, { description: "Fabric", quantity: "0.125", rate: 80 }];
+    const { invoice } = await create({ items });
+    expect(invoice.lineItems.map((l: any) => l.quantity)).toEqual([1.5, 0.125]);
+    expect((await list()).invoices[0].lineItems[0].quantity).toBe(1.5);
+    expect((await list()).stats.totalDraftAmount).toBe(188.8); // (150 + 10) + 18%
+    const edited = await (await edit({ id: invoice.id, items: [{ description: "Design", quantity: 2.25, rate: 100 }] })).json();
+    expect(edited.invoice.lineItems[0].quantity).toBe(2.25);
+    expect((await (await setStatus(invoice.id, "PAID")).json()).invoice.lineItems[0].quantity).toBe(2.25);
+  });
+
   it("adds up the dashboard numbers", async () => {
     const paid = await create();
     await create();
     await setStatus(paid.invoice.id, "PAID");
-    expect((await list()).stats).toEqual({ totalInvoices: 2, paidAmount: 236, pendingDrafts: 1, totalDraftAmount: 236 });
+    expect((await list()).stats).toMatchObject({ totalInvoices: 2, paidAmount: 236, pendingDrafts: 1, totalDraftAmount: 236 });
+  });
+
+  it("never mixes currencies in the dashboard numbers", async () => {
+    await saveProfile(jsonRequest("/api/user/profile", "PUT", { defaultCurrency: "RWF" }));
+    for (const [currency, rate] of [["USD", 100], ["RWF", 50000], ["EUR", 30], ["USD", 0.5]] as const) {
+      const { invoice } = await create({ currency, taxRate: 0, items: [{ quantity: 1, rate }] });
+      await setStatus(invoice.id, "PAID");
+    }
+    await create({ currency: "KES", taxRate: 0, items: [{ quantity: 2, rate: 10 }] });
+    expect((await list()).stats).toEqual({
+      totalInvoices: 5,
+      pendingDrafts: 1,
+      paidTotals: [{ currency: "RWF", amount: 50000 }, { currency: "EUR", amount: 30 }, { currency: "USD", amount: 100.5 }],
+      draftTotals: [{ currency: "KES", amount: 20 }],
+      paidAmount: 50000,
+      totalDraftAmount: 0,
+    });
   });
 
   it("copes with odd page numbers", async () => {

@@ -7,7 +7,7 @@ export const db: Record<string, Row[]> = {};
 let nextId = 1;
 
 export function resetDb() {
-  for (const t of ["user", "businessProfile", "customer", "item", "invoice", "invoiceLineItem", "verificationToken", "session"]) db[t] = [];
+  for (const t of ["user", "businessProfile", "customer", "item", "invoice", "invoiceLineItem", "verificationToken", "session", "account", "rateLimit"]) db[t] = [];
   nextId = 1;
 }
 resetDb();
@@ -32,6 +32,8 @@ function matches(row: Row, where: Row = {}) {
     if (want.mode === "insensitive") return have != null && ilike(have, want.equals);
     if ("not" in want) return have !== want.not;
     if ("gt" in want) return have > want.gt;
+    if ("lt" in want) return have < want.lt;
+    if ("in" in want) return want.in.includes(have);
     throw new Error(`fakeDb does not know this filter: ${key} ${JSON.stringify(want)}`);
   });
 }
@@ -42,6 +44,7 @@ function withRelations(table: string, row: Row | undefined): Row | null {
     const p = db.businessProfile.find((b) => b.userId === row.id);
     return {
       ...row,
+      accounts: db.account.filter((a) => a.userId === row.id),
       businessProfile: p
         ? {
             ...p,
@@ -54,7 +57,8 @@ function withRelations(table: string, row: Row | undefined): Row | null {
   if (table === "invoice") {
     return {
       ...row,
-      lineItems: db.invoiceLineItem.filter((l) => l.invoiceId === row.id),
+      // The real database gives quantities back as Decimals too
+      lineItems: db.invoiceLineItem.filter((l) => l.invoiceId === row.id).map((l) => ({ ...l, quantity: new Prisma.Decimal(l.quantity) })),
       customer: db.customer.find((c) => c.id === row.customerId),
     };
   }
@@ -63,12 +67,15 @@ function withRelations(table: string, row: Row | undefined): Row | null {
 
 const missing = () => new Prisma.PrismaClientKnownRequestError("No record", { code: "P2025", clientVersion: "test" });
 
+// What the real database fills in by itself
+const DEFAULTS: Record<string, Row> = { user: { emailVerified: null }, rateLimit: { count: 1 } };
+
 function insert(table: string, data: Row): Row {
   const { businessProfile, lineItems, ...own } = data;
   if (table === "user" && db.user.some((u) => u.email === own.email)) {
     throw new Prisma.PrismaClientKnownRequestError("Duplicate", { code: "P2002", clientVersion: "test" });
   }
-  const row: Row = { id: `${table}-${nextId++}`, ...own };
+  const row: Row = { id: `${table}-${nextId++}`, ...DEFAULTS[table], ...own };
   db[table].push(row);
   if (businessProfile) insert("businessProfile", { userId: row.id, lastInvoiceNumber: 0, invoicePrefix: "INV-", defaultCurrency: "USD", ...businessProfile.create });
   for (const l of lineItems?.create ?? []) insert("invoiceLineItem", { ...l, invoiceId: row.id });
@@ -76,7 +83,8 @@ function insert(table: string, data: Row): Row {
 }
 
 function change(row: Row, data: Row) {
-  const { lineItems, ...own } = data;
+  const { lineItems, accounts, ...own } = data;
+  if (accounts) insert("account", { ...accounts.create, userId: row.id });
   for (const [k, v] of Object.entries(own)) {
     if (v !== undefined) row[k] = v && typeof v === "object" && "increment" in v ? row[k] + v.increment : v;
   }

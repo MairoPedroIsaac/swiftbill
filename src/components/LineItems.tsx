@@ -77,6 +77,7 @@ export default function LineItems({ state, updateState, catalogItems = [] }: Pro
               <NumericInput 
                 value={item.quantity}
                 onChange={(val) => updateItem(item.id, 'quantity', val)}
+                maxDecimals={3}
                 placeholder="1"
               />
             </div>

@@ -29,7 +29,7 @@ import {
 import styles from "./Dashboard.module.css";
 import InvoiceGenerator from "@/components/InvoiceGenerator";
 import { formatMoney as sharedFormatMoney } from "@/utils/money";
-import { invoiceTotals } from "@/utils/totals";
+import { dashboardStats, invoiceTotals, type CurrencyTotal } from "@/utils/totals";
 import { logoFileToDataUrl } from "@/utils/logo";
 import LogoUploader from "@/components/LogoUploader";
 import { CURRENCIES } from "@/types/invoice";
@@ -44,12 +44,7 @@ interface InvoiceItem {
   amount: number;
 }
 
-interface DashboardStats {
-  totalInvoices: number;
-  paidAmount: number;
-  pendingDrafts: number;
-  totalDraftAmount: number;
-}
+type DashboardStats = ReturnType<typeof dashboardStats>;
 
 interface DashboardClientProps {
   user: {
@@ -83,6 +78,16 @@ const STATUS_OPTIONS = ["DRAFT", "SENT", "PAID"] as const;
 
 function formatMoney(amount: number, currency?: string | null) {
   return sharedFormatMoney(amount, currency);
+}
+
+/** One line for each currency. With a single currency it looks like one plain amount. */
+function Amounts({ totals, currency }: { totals: CurrencyTotal[]; currency: string }) {
+  const lines = totals.length > 0 ? totals : [{ currency, amount: 0 }];
+  return lines.map((t) => (
+    <span key={t.currency} className={styles.amountLine} title={t.currency}>
+      {formatMoney(t.amount, t.currency)}
+    </span>
+  ));
 }
 
 function formatDate(value: string) {
@@ -162,14 +167,7 @@ export default function DashboardClient({
   const itemsPerPage = initialPagination?.limit || 10;
 
   // Live Real-Time Dashboard Stats & Invoices
-  const [stats, setStats] = useState<DashboardStats>(
-    initialStats || {
-      totalInvoices: 0,
-      paidAmount: 0,
-      pendingDrafts: 0,
-      totalDraftAmount: 0,
-    }
-  );
+  const [stats, setStats] = useState<DashboardStats>(initialStats || dashboardStats([]));
   const [invoices, setInvoices] = useState<InvoiceItem[]>(initialInvoices || []);
   const [rawInvoices, setRawInvoices] = useState<any[]>([]);
 
@@ -611,7 +609,7 @@ export default function DashboardClient({
               </div>
               <div className={styles.welcomeFigure}>
                 <span>Paid so far</span>
-                <strong className="tabular">{formatMoney(stats.paidAmount, defaultCurrency)}</strong>
+                <strong className="tabular"><Amounts totals={stats.paidTotals} currency={defaultCurrency} /></strong>
                 <button onClick={() => handleSelectTab("builder")} className={styles.welcomeBtn}>
                   <Plus size={18} />
                   New invoice
@@ -637,7 +635,7 @@ export default function DashboardClient({
                 </div>
                 <div>
                   <div className={`${styles.statValue} tabular`}>
-                    {formatMoney(stats.paidAmount, defaultCurrency)}
+                    <Amounts totals={stats.paidTotals} currency={defaultCurrency} />
                   </div>
                   <div className={styles.statLabel}>Paid</div>
                 </div>
@@ -659,7 +657,7 @@ export default function DashboardClient({
                 </div>
                 <div>
                   <div className={`${styles.statValue} tabular`}>
-                    {formatMoney(stats.totalDraftAmount, defaultCurrency)}
+                    <Amounts totals={stats.draftTotals} currency={defaultCurrency} />
                   </div>
                   <div className={styles.statLabel}>Unpaid drafts</div>
                 </div>

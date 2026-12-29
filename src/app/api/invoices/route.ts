@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { sameText } from "@/lib/users";
-import { invoiceTotals } from "@/utils/totals";
+import { dashboardStats } from "@/utils/totals";
 
 // Long invoices make many small queries, so allow more than Prisma's default 5 seconds
 const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
@@ -27,10 +27,15 @@ const positiveInt = (value: string | null, fallback: number, max: number) => {
   return n > 0 ? Math.min(n, max) : fallback;
 };
 
+// Quantities leave the database as Decimals, which JSON would turn into text
+function withPlainNumbers<T extends { lineItems: { quantity: Prisma.Decimal }[] }>(invoice: T) {
+  return { ...invoice, lineItems: invoice.lineItems.map((li) => ({ ...li, quantity: Number(li.quantity) })) };
+}
+
 const lineItemSchema = z.object({
   id: z.string().optional(),
   description: z.string().optional().default("Service / Product"),
-  quantity: z.coerce.number({ message: "Quantity must be a number" }).int("Quantity must be an integer").positive("Quantity must be greater than 0").max(1_000_000_000, "Quantity is too large"),
+  quantity: z.coerce.number({ message: "Quantity must be a number" }).positive("Quantity must be greater than 0").max(1_000_000_000, "Quantity is too large").refine((n) => Number(n.toFixed(3)) === n, "Quantity can have up to 3 decimal places"),
   rate: z.coerce.number({ message: "Rate must be a number" }).nonnegative("Rate cannot be negative").max(1_000_000_000_000, "Rate is too large"),
 });
 
@@ -71,17 +76,12 @@ export async function GET(req: NextRequest) {
 
     const user = await prisma.user.findUnique({
       where: { email: session.user.email },
-      select: { businessProfile: { select: { id: true } } },
+      select: { businessProfile: { select: { id: true, defaultCurrency: true } } },
     });
 
     if (!user || !user.businessProfile) {
       return NextResponse.json({
-        stats: {
-          totalInvoices: 0,
-          paidAmount: 0,
-          pendingDrafts: 0,
-          totalDraftAmount: 0,
-        },
+        stats: dashboardStats([]),
         invoices: [],
         pagination: { total: 0, page, limit, totalPages: 0 }
       });
@@ -115,30 +115,9 @@ export async function GET(req: NextRequest) {
       },
     });
 
-    let paidAmount = 0;
-    let pendingDrafts = 0;
-    let totalDraftAmount = 0;
-
-    allInvoicesForStats.forEach((inv) => {
-      const invoiceTotal = invoiceTotals(inv.lineItems, inv.taxRate, inv.currency).total;
-
-      if (inv.status === "PAID") {
-        paidAmount += invoiceTotal;
-      }
-      if (inv.status === "DRAFT") {
-        pendingDrafts += 1;
-        totalDraftAmount += invoiceTotal;
-      }
-    });
-
     return NextResponse.json({
-      stats: {
-        totalInvoices: totalCount,
-        paidAmount,
-        pendingDrafts,
-        totalDraftAmount,
-      },
-      invoices,
+      stats: dashboardStats(allInvoicesForStats, user.businessProfile.defaultCurrency),
+      invoices: invoices.map(withPlainNumbers),
       pagination: {
         total: totalCount,
         page,
@@ -362,7 +341,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       message: "Invoice created and saved successfully!",
-      invoice,
+      invoice: withPlainNumbers(invoice),
     });
   } catch (error) {
     console.error("Save invoice error:", error);
@@ -418,7 +397,7 @@ export async function PATCH(req: NextRequest) {
 
     return NextResponse.json({
       message: "Invoice status updated successfully",
-      invoice: updatedInvoice,
+      invoice: withPlainNumbers(updatedInvoice),
     });
   } catch (error) {
     if (isMissingRecord(error)) {
@@ -603,7 +582,7 @@ export async function PUT(req: NextRequest) {
 
     return NextResponse.json({
       message: "Invoice updated successfully!",
-      invoice,
+      invoice: withPlainNumbers(invoice),
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : "";

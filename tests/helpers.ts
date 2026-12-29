@@ -8,14 +8,16 @@ export const jsonRequest = (path: string, method: string, body?: unknown) =>
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
-/** Adds a user with a business. Low bcrypt cost keeps the tests fast. */
-export async function addUser(email: string, password: string | null = null) {
+/** Adds a user with a business and a confirmed email. Low bcrypt cost keeps the tests fast. */
+export async function addUser(email: string, password: string | null = null, extra: object = {}) {
   return fakePrisma.user.create({
     data: {
       email,
       name: email.split("@")[0],
+      emailVerified: new Date("2026-01-01"),
       password: password ? await bcrypt.hash(password, 4) : null,
       businessProfile: { create: { name: "Test Business" } },
+      ...extra,
     },
   });
 }

@@ -395,6 +395,16 @@
   overflow-wrap: anywhere;
 }
 
+/* One line for each currency. The first one keeps the normal size. */
+.amountLine {
+  display: block;
+}
+
+.amountLine + .amountLine {
+  font-size: 0.7em;
+  line-height: 1.35;
+}
+
 .statLabel {
   color: var(--text-muted);
   font-size: 0.8125rem;

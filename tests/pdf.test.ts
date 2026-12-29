@@ -28,6 +28,13 @@ describe("PDF export", () => {
     }
   });
 
+  it.each(["minimal", "modern", "classic"] as const)("%s shows part quantities and the right amounts", async (template) => {
+    const items = [{ id: "1", description: "Consulting hours", quantity: 1.5, rate: 99.99 }, { id: "2", description: "Fabric", quantity: 12.125, rate: 8 }];
+    const { text } = await build({ ...invoice, items }, template);
+    // 149.99 + 97.00 = 246.99, 18% tax is 44.46
+    for (const part of ["(1.5)", "(12.125)", "$149.99", "$97.00", "$246.99", "$44.46", "$291.45"]) expect(text).toContain(part);
+  });
+
   it("prints francs without cents", async () => {
     const { text } = await build({ ...invoice, currency: "RWF", taxRate: 0, items: [{ id: "1", description: "Work", quantity: 3, rate: 472000 }] });
     expect(text).toContain("RWF 1,416,000");

@@ -46,6 +46,16 @@ model VerificationToken {
   @@unique([identifier, token])
 }
 
+/// Counts recent tries (sign-in, password reset, sign-up). It is kept in the database because
+/// every request on Vercel can run on a different server. Keys are scrambled, see src/lib/rateLimit.ts.
+model RateLimit {
+  key     String   @id
+  count   Int      @default(1)
+  resetAt DateTime
+
+  @@index([resetAt])
+}
+
 model User {
   id            String    @id @default(cuid())
   name          String?
@@ -144,7 +154,7 @@ model InvoiceLineItem {
   id          String   @id @default(cuid())
   invoiceId   String
   description String
-  quantity    Int      @default(1)
+  quantity    Decimal  @default(1) @db.Decimal(14, 3)
   rate        Float    @default(0.0)
   
   invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
