@@ -25,7 +25,7 @@ export default function HeroSection() {
             Start free <ArrowRight size={18} />
           </Link>
           <a href="#try-it" className={styles.secondary}>
-            Try it without an account <ArrowDown size={16} />
+            Make a free invoice, no sign-up <ArrowDown size={16} />
           </a>
         </div>
       </div>
