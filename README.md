@@ -30,7 +30,7 @@ It is a portfolio project, built end to end by me: design, frontend, API, databa
 
 **Money that looks right.** 12 currencies, including RWF and KES. Rwandan francs print with no cents and proper thousand separators (FRw 1,416,000, not 1416000.00).
 
-**A dashboard that answers "who still owes me?"** Paid so far, drafts waiting to be sent, and unpaid totals at a glance. Mark an invoice Draft, Sent or Paid straight from the list.
+**A dashboard that answers "who still owes me?"** Paid so far, drafts waiting to be sent, and unpaid totals at a glance, with a separate total for each currency. Mark an invoice Draft, Sent or Paid straight from the list.
 
 ![Dashboard](./screenshots/dashboard.jpg)
 
@@ -38,7 +38,7 @@ It is a portfolio project, built end to end by me: design, frontend, API, databa
 
 ![Invoice builder](./screenshots/invoice-builder.jpg)
 
-**Sign in your way.** Google sign in, or email and password. Forgot your password? A reset link arrives by email and expires after one hour.
+**Sign in your way.** Google sign in, or email and password. New email accounts confirm their address with a link first. Forgot your password? A reset link arrives by email and expires after one hour.
 
 ![Sign in page](./screenshots/sign-in.jpg)
 
@@ -61,6 +61,8 @@ The parts I am most proud of as an engineer:
 * **Safe invoice numbers.** INV-001, INV-002 and so on are given out inside a database transaction, so two saves at the same moment can never get the same number.
 * **Paid invoices are locked.** Once an invoice is marked Paid, the editor locks it, so a finished record is not changed by mistake.
 * **Every request is checked.** API routes validate their input with Zod before touching the database.
+* **Password guessing is slowed down.** Repeated sign-in and password reset tries are counted in the database, not in memory, so the limits hold on Vercel where every request can run on another server. See `src/lib/rateLimit.ts`.
+* **Part quantities add up.** 1.5 hours or 0.25 kg are stored as exact decimals, and the form, the PDF and the dashboard share one place for totals. See `src/utils/totals.ts`.
 * **Pagination on the server.** The invoice list loads 10 at a time, so the dashboard stays fast as the list grows.
 * **One API, two apps.** The same routes serve this website and the Android app. They accept either a NextAuth session cookie (web) or a Bearer token (mobile). See `src/lib/mobileAuth.ts`.
 * **Careful password resets.** Reset tokens are stored hashed, expire after an hour, and are sent through SMTP (Gmail app password in production).
@@ -120,7 +122,8 @@ GOOGLE_CLIENT_SECRET="..."
 NEXT_PUBLIC_SUPABASE_URL="https://YOUR-PROJECT.supabase.co"
 SUPABASE_SERVICE_ROLE_KEY="..."
 
-# Password reset emails (optional). Without these, the reset link prints in the terminal.
+# Sign-up and password reset emails. On your computer you can leave these out: the links print
+# in the terminal. A live site needs them, or nobody can sign up with an email and password.
 SMTP_HOST="smtp.gmail.com"
 SMTP_PORT="465"
 SMTP_USER="you@gmail.com"
@@ -131,8 +134,11 @@ MAIL_FROM="SwiftBill <you@gmail.com>"
 **3. Set up the database**
 
 ```bash
-npx prisma db push
+npx prisma generate
+npx prisma migrate deploy
 ```
+
+Does your database already have the SwiftBill tables, from before December 2026? Then run `npx prisma migrate resolve --applied 0_init` once, before `npx prisma migrate deploy`.
 
 **4. Start it**
 
@@ -148,7 +154,7 @@ Then open http://localhost:3000.
 npm test
 ```
 
-They cover login, invoices, totals and PDF export. They use a small in-memory stand-in for the database, so they never touch your real data or send email.
+They cover login, limits, email confirmation, invoices, totals and PDF export. They use a small in-memory stand-in for the database, so they never touch your real data or send email.
 
 Testing the mobile app's Google sign in with Expo Go against a production build? Set `ALLOW_EXPO_GO="true"`. Leave it out on the live site.
 
