@@ -56,7 +56,7 @@ const getInitialState = (info?: BusinessInfo, editData?: InvoiceState): InvoiceS
 };
 
 interface InvoiceGeneratorProps {
-  onInvoiceSaved?: (invoice: any, isDownload: boolean) => void;
+  onInvoiceSaved?: (invoice: any, isDownload: boolean, form: InvoiceState) => void;
   initialBusinessInfo?: BusinessInfo;
   editingInvoice?: InvoiceState | null;
 }
@@ -111,7 +111,7 @@ export default function InvoiceGenerator({ onInvoiceSaved, initialBusinessInfo, 
     }
     setSuccessMsg(isDownload ? "Invoice saved and PDF downloaded successfully!" : "Invoice saved successfully!");
     window.scrollTo({ top: 0, behavior: "smooth" });
-    if (onInvoiceSaved) onInvoiceSaved(invoice, isDownload);
+    if (onInvoiceSaved) onInvoiceSaved(invoice, isDownload, state);
   };
 
   // 1. Rehydrate form state from localStorage on initial client mount

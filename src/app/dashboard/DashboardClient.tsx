@@ -32,7 +32,7 @@ import { formatMoney as sharedFormatMoney } from "@/utils/money";
 import { dashboardStats, invoiceTotals, type CurrencyTotal } from "@/utils/totals";
 import { logoFileToDataUrl } from "@/utils/logo";
 import LogoUploader from "@/components/LogoUploader";
-import { CURRENCIES } from "@/types/invoice";
+import { CURRENCIES, type InvoiceState } from "@/types/invoice";
 
 interface InvoiceItem {
   id: string;
@@ -276,6 +276,32 @@ export default function DashboardClient({
 
     setEditingInvoice(editState);
     setActiveTab("builder");
+  };
+
+  // New accounts start as "My Business" without an address. The first real ones typed on an
+  // invoice become the saved ones, or they would be gone when the invoice is opened again.
+  const keepFirstBusinessDetails = async (form: InvoiceState) => {
+    const typedName = form.senderName.trim();
+    const typedAddress = form.senderAddress.trim();
+    const newName = businessName === "My Business" && typedName !== "" && typedName !== businessName;
+    const newAddress = !businessAddress && typedAddress !== "";
+    if (!newName && !newAddress) return;
+
+    try {
+      const res = await fetch("/api/user/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(newName ? { businessName: typedName } : {}),
+          ...(newAddress ? { businessAddress: typedAddress } : {}),
+        }),
+      });
+      if (!res.ok) return;
+      if (newName) setBusinessName(typedName);
+      if (newAddress) setBusinessAddress(typedAddress);
+    } catch (err) {
+      console.error("Failed to save the business details", err);
+    }
   };
 
   // Update Invoice Status (DRAFT -> SENT -> PAID)
@@ -767,8 +793,9 @@ export default function DashboardClient({
             <InvoiceGenerator 
               key={editingInvoice ? editingInvoice.id : 'new'}
               editingInvoice={editingInvoice}
-              onInvoiceSaved={(savedInvoice, isDownload) => {
+              onInvoiceSaved={(savedInvoice, isDownload, form) => {
                 refreshInvoicesAndStats();
+                keepFirstBusinessDetails(form);
               }} 
               initialBusinessInfo={{
                 name: businessName,
