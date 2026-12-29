@@ -383,7 +383,9 @@ describe("password reset", () => {
 describe("sessions", () => {
   it("ends website and app sessions when the password changes", async () => {
     const user = await addUser("ana@example.com", "password1");
-    const token = await jwt({ token: {}, user });
+    // A photo saved as text would make the cookie so big that no page loads
+    const token = await jwt({ token: { picture: "data:image/png;base64,AAAA" }, user });
+    expect(token.picture).toBeNull();
     await expect(jwt({ token })).resolves.toBeTruthy();
     web.headers = new Headers({ authorization: `Bearer ${await createMobileToken(user)}` });
     expect(await getApiSession()).not.toBeNull();

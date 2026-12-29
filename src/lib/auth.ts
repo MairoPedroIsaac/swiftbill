@@ -72,6 +72,8 @@ export const authOptions: NextAuthOptions = {
     async jwt({ token, user }) {
       if (user) {
         token.sub = user.id;
+        // Without Supabase, photos are saved as long text. That is too big for a cookie: no page would load.
+        if (token.picture?.startsWith("data:")) token.picture = null;
         const saved = await prisma.user.findUnique({ where: { id: user.id }, select: { password: true } });
         token.pv = passwordVersion(saved?.password);
         return token;

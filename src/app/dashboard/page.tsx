@@ -68,9 +68,10 @@ export default async function DashboardPage() {
 
   const user = {
     id: dbUser?.id || session.user.id,
-    name: dbUser?.name || session.user.name,
+    // The sign-in cookie can still hold an old name or photo, so the database decides
+    name: dbUser ? dbUser.name : session.user.name,
     email: dbUser?.email || session.user.email,
-    image: dbUser?.image || session.user.image,
+    image: dbUser ? dbUser.image : session.user.image,
     businessProfile: dbUser?.businessProfile || null,
     createdAt: createdAt,
   };
